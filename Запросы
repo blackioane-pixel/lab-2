@@ -1,6 +1,8 @@
+-- ============================================================
 -- 1. Выбрать все книги, у которых прошёл срок возврата
--- Что делает: соединяет books с subscription, оставляет выдачи,
+-- Соединяет books с subscription, оставляет выдачи,
 -- где due_date уже прошла И книга ещё не возвращена.
+-- ============================================================
 SELECT DISTINCT books.*
 FROM books
 JOIN subscription ON books.book_id = subscription.book_id
@@ -8,17 +10,33 @@ WHERE subscription.due_date < CURRENT_DATE
   AND subscription.return_mark = FALSE;
 
 
--- 2. Выбрать все книги издательств, в названии которых есть «Москва»
--- Что делает: фильтрует books по publisher (без учёта регистра).
+-- ============================================================
+-- 2. Выбрать все книги издательств, в названии которых «Москва»
+-- Фильтрует books по publisher без учёта регистра.
+-- ============================================================
 SELECT books.*
 FROM books
 WHERE publisher ILIKE '%Москва%';
 
 
--- 3. Создать таблицу с данными запроса №1 + год издания
--- Что делает: создаёт overdue_books (все поля books + даты выдачи)
--- и сразу заполняет её «просроченными» выдачами из запроса №1.
-CREATE TABLE overdue_books AS
+-- ============================================================
+-- 3. Создать таблицу overdue_books (все поля books + даты выдачи)
+-- и сразу заполнить её «просроченными» выдачами из запроса №1.
+-- Типы заданы явно — иначе CREATE TABLE AS превращает их в text
+-- и ломает сравнение publish_year < 1990 в запросе №5.
+-- ============================================================
+CREATE TABLE overdue_books (
+    book_id       integer,
+    author_id     integer,
+    title         text,
+    publish_year  smallint,
+    pages         integer,
+    publisher     text,
+    due_date      date,
+    issue_date    date
+);
+
+INSERT INTO overdue_books (book_id, author_id, title, publish_year, pages, publisher, due_date, issue_date)
 SELECT b.book_id, b.author_id, b.title, b.publish_year, b.pages, b.publisher,
        s.due_date, s.issue_date
 FROM books b
@@ -27,15 +45,19 @@ WHERE s.due_date < CURRENT_DATE
   AND s.return_mark = FALSE;
 
 
+-- ============================================================
 -- 4. Добавить книги, у которых до конца срока возврата остался месяц
--- Что делает: INSERT … SELECT — досыпает в overdue_books выдачи,
--- у которых due_date в пределах месяца от сегодня.
--- NOT EXISTS — не даёт вставить дубль, если книга уже есть.
+-- INSERT … SELECT — досыпает в overdue_books выдачи с due_date
+-- строго после сегодня и в пределах месяца (BETWEEN заменён:
+-- он захватывал сегодняшний день — это уже «просрочено», п. 1).
+-- NOT EXISTS — не даёт вставить дубль по паре (book_id, issue_date).
+-- ============================================================
 INSERT INTO overdue_books (book_id, author_id, title, publish_year, pages, publisher, due_date, issue_date)
 SELECT b.book_id, b.author_id, b.title, b.publish_year, b.pages, b.publisher, s.due_date, s.issue_date
 FROM books b
 JOIN subscription s ON b.book_id = s.book_id
-WHERE s.due_date BETWEEN CURRENT_DATE AND CURRENT_DATE + INTERVAL '1 month'
+WHERE s.due_date > CURRENT_DATE
+  AND s.due_date <= CURRENT_DATE + INTERVAL '1 month'
   AND s.return_mark = FALSE
   AND NOT EXISTS (
       SELECT 1 FROM overdue_books o
@@ -44,26 +66,57 @@ WHERE s.due_date BETWEEN CURRENT_DATE AND CURRENT_DATE + INTERVAL '1 month'
   );
 
 
--- 5. Для книг, выпущенных до 1990 года, продлить срок возврата на 2 года
--- Что делает: UPDATE — сдвигает due_date на 2 года вперёд
--- только у строк с publish_year < 1990.
+-- ============================================================
+-- 5. Для книг, выпущенных до 1990 года, продлить срок на 2 года
+-- UPDATE — сдвигает due_date на 2 года вперёд только у строк
+-- с publish_year < 1990. Тип smallint из п. 3 — сравнение числовое.
+-- ============================================================
 UPDATE overdue_books
 SET due_date = due_date + INTERVAL '2 years'
 WHERE publish_year < 1990;
 
 
--- 6. Удалить записи, где название начинается и заканчивается на одну букву
--- Что делает: DELETE — убирает строки, у которых первая и последняя
--- буквы title совпадают (регистр не важен).
+-- ============================================================
+-- 6. Удалить записи, где название начинается и заканчивается
+-- на одну букву (регистр не важен).
+-- LEFT()/RIGHT() на PostgreSQL не существуют — заменены на
+-- SUBSTRING … FROM … FOR … и LENGTH().
+-- ============================================================
 DELETE FROM overdue_books
-WHERE LOWER(LEFT(title, 1)) = LOWER(RIGHT(title, 1));
+WHERE LOWER(SUBSTRING(title FROM 1 FOR 1)) = LOWER(SUBSTRING(title FROM LENGTH(title) FOR 1));
 
 
+-- ============================================================
 -- 7. Посчитать, сколько раз была выдана каждая книга
--- Что делает: GROUP BY по книге + COUNT(*) — одна строка
--- в subscription = одна выдача.
+-- GROUP BY по книге + COUNT(*) — одна строка subscription = одна выдача.
+-- ============================================================
 SELECT b.book_id, b.title, COUNT(*) AS issue_count
 FROM books b
 JOIN subscription s ON b.book_id = s.book_id
 GROUP BY b.book_id, b.title
 ORDER BY b.book_id;
+
+
+-- ============================================================
+-- Проверка корректности 
+-- ============================================================
+-- 3: таблица создана и заполнена
+SELECT count(*) AS overdue_total FROM overdue_books;
+
+-- 4: вставились только будущие выдачи, без сегодняшних
+SELECT count(*) AS future_only FROM overdue_books WHERE due_date > CURRENT_DATE;
+
+-- 5: у книг до 1990 due_date сдвинута на 2 года
+SELECT book_id, publish_year, due_date
+FROM overdue_books
+WHERE publish_year < 1990
+LIMIT 5;
+
+-- 6: не осталось ни одной строки с одинаковыми первой/последней буквой
+SELECT count(*) AS bad_titles_left
+FROM overdue_books
+WHERE LOWER(SUBSTRING(title FROM 1 FOR 1)) = LOWER(SUBSTRING(title FROM LENGTH(title) FOR 1));
+-- должно вернуть 0
+
+
+
