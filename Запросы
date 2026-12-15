@@ -1,18 +1,14 @@
 1. Выбрать все книги, у которых прошел срок возврата.
-SELECT DISTINCT b.book_code, b.title, s.issue_date, s.term_days
-FROM public.books b
-JOIN public.subscription s ON s." book_id" = b.book_code
-WHERE s.issue_date + (s.term_days || ' days')::interval < CURRENT_DATE;
+SELECT b.BookID, b.Title, l.LoanDate, l.DueDate
+FROM Books b
+JOIN Loans l ON b.Book.ID = l.BookID
+WHERE l.ReturnDate IS NULL
+  AND l.DueDate < CURRENT_DATE;
 
 -- 2. Выбрать все книги, выпущенные издательствами, в название которых входит слово
-«Москва»
--- SELECT b.book_code, b.title, b.pub_year
--- FROM public.books b
--- WHERE b.publisher_id IN (
---     SELECT p.publisher_id
---     FROM public.publishers p
---     WHERE p.name ILIKE '%Москва%'
--- );
+SELECT BookID, Title, Publisher, PublishYear
+FROM Books
+WHERE Publisher LIKE '%Москва%';
 
 -- Пункт 3: Создать таблицу, содержащую данные 1 запроса с указанием года издания.
 CREATE TABLE IF NOT EXISTS public.overdue_books AS
