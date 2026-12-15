@@ -1,11 +1,12 @@
--- 1. Выполнить первые два запроса на выборку 
+1. Выбрать все книги, у которых прошел срок возврата.
 SELECT b.book_code, b.title, s.issue_date, s.term_days,
        s.issue_date + (s.term_days  ' days')::interval AS return_deadline
 FROM public.books b
 JOIN public.subscription s ON s." book_id" = b.book_code
 WHERE s.issue_date + (s.term_days ' days')::interval < CURRENT_DATE;
 
--- 2. Создать таблицу с данными одного из предыдущих запросов
+-- 2. Выбрать все книги, выпущенные издательствами, в название которых входит слово
+«Москва»
 -- SELECT b.book_code, b.title, b.pub_year
 -- FROM public.books b
 -- WHERE b.publisher_id IN (
@@ -14,7 +15,7 @@ WHERE s.issue_date + (s.term_days ' days')::interval < CURRENT_DATE;
 --     WHERE p.name ILIKE '%Москва%'
 -- );
 
--- Пункт 3: Добавить в таблицу какие-либо данные, используя инструкцию Insert Select
+-- Пункт 3: Создать таблицу, содержащую данные 1 запроса с указанием года издания.
 INSERT INTO public.overdue_books (
     book_code, title, pub_house, year_edition,
     issue_date, term_days, return_deadline
@@ -28,27 +29,28 @@ JOIN public.subscription s ON s." book_id" = b.book_code
 WHERE s.issue_date + (s.term_days ' days')::interval BETWEEN CURRENT_DATE
       AND CURRENT_DATE + interval '1 month';
 
--- 4. Создать запрос на изменение инструкцией Update, например:
+-- 4. Добавить в созданную таблицу книги, у которых до конца срока возврата остался ещё
+месяц.
 INSERT INTO public.overdue_books (book_code, title, pub_house, year_edition, issue_date, term_days, return_deadline)
 SELECT b.book_code, b.title, b.pub_house, b.pub_year, s.issue_date, s.term_days,
-       s.issue_date + (s.term_days ' days')::interval
+       s.issue_date + (s.term_days || ' days')::interval
 FROM public.books b
 JOIN public.subscription s ON s." book_id" = b.book_code
-WHERE s.issue_date + (s.term_days ' days')::interval BETWEEN CURRENT_DATE
+WHERE s.issue_date + (s.term_days || ' days')::interval BETWEEN CURRENT_DATE
       AND CURRENT_DATE + interval '1 month';
+-- 5. В созданной таблице для всех книг, выпущенных до 1990 года, продлить срок возврата
+UPDATE public.overdue_books
+SET return_deadline = return_deadline + interval '2 years'
+WHERE year_edition < 1990;
 
--- 5. Создать запрос на удаление, используя инструкцию Delete, например
+-- 6. Удалить из созданной таблицы записи для всех книг, названия которых начинаются и
+заканчиваются на одну букву
 DELETE FROM public.overdue_books
 WHERE left(title, 1) = right(title, 1);
+-- Если учитывать регистр: lower(left(title,1)) = lower(right(title,1));
 
--- 6. Создать групповой запрос, используя агрегативные функции Sum(), Count(), Avg(), Min()
-SELECT 
-    b.book_code,
-    b.title,
-    count(*) AS times_issued,        
-    min(s.issue_date) AS first_issue,  
-    max(s.issue_date) AS last_issue,   
-    avg(s.term_days)::numeric(10,2) AS avg_term_days 
+7. Посчитать сколько раз была выдана каждая из книг, хранящихся в библиотеке.
+SELECT b.book_code, b.title, count(*) AS times_issued
 FROM public.books b
 LEFT JOIN public.subscription s ON s." book_id" = b.book_code
 GROUP BY b.book_code, b.title
