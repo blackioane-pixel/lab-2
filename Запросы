@@ -48,9 +48,6 @@ WHERE s.due_date < CURRENT_DATE
 -- ============================================================
 -- 4. Добавить книги, у которых до конца срока возврата остался месяц
 -- INSERT … SELECT — досыпает в overdue_books выдачи с due_date
--- строго после сегодня и в пределах месяца (BETWEEN заменён:
--- он захватывал сегодняшний день — это уже «просрочено», п. 1).
--- NOT EXISTS — не даёт вставить дубль по паре (book_id, issue_date).
 -- ============================================================
 INSERT INTO overdue_books (book_id, author_id, title, publish_year, pages, publisher, due_date, issue_date)
 SELECT b.book_id, b.author_id, b.title, b.publish_year, b.pages, b.publisher, s.due_date, s.issue_date
@@ -79,8 +76,6 @@ WHERE publish_year < 1990;
 -- ============================================================
 -- 6. Удалить записи, где название начинается и заканчивается
 -- на одну букву (регистр не важен).
--- LEFT()/RIGHT() на PostgreSQL не существуют — заменены на
--- SUBSTRING … FROM … FOR … и LENGTH().
 -- ============================================================
 DELETE FROM overdue_books
 WHERE LOWER(SUBSTRING(title FROM 1 FOR 1)) = LOWER(SUBSTRING(title FROM LENGTH(title) FOR 1));
