@@ -1,9 +1,8 @@
 1. Выбрать все книги, у которых прошел срок возврата.
-SELECT b.book_code, b.title, s.issue_date, s.term_days,
-       s.issue_date + (s.term_days  ' days')::interval AS return_deadline
+SELECT DISTINCT b.book_code, b.title, s.issue_date, s.term_days
 FROM public.books b
 JOIN public.subscription s ON s." book_id" = b.book_code
-WHERE s.issue_date + (s.term_days ' days')::interval < CURRENT_DATE;
+WHERE s.issue_date + (s.term_days || ' days')::interval < CURRENT_DATE;
 
 -- 2. Выбрать все книги, выпущенные издательствами, в название которых входит слово
 «Москва»
@@ -16,18 +15,15 @@ WHERE s.issue_date + (s.term_days ' days')::interval < CURRENT_DATE;
 -- );
 
 -- Пункт 3: Создать таблицу, содержащую данные 1 запроса с указанием года издания.
-INSERT INTO public.overdue_books (
-    book_code, title, pub_house, year_edition,
-    issue_date, term_days, return_deadline
-)
+CREATE TABLE IF NOT EXISTS public.overdue_books AS
 SELECT 
-    b.book_code, b.title, b.pub_house, b.pub_year,
-    s.issue_date, s.term_days,
-    s.issue_date + (s.term_days ' days')::interval AS return_deadline
+    b.book_code,
+    b.title,
+    b.pub_house,
+    b.pub_year AS year_edition  
 FROM public.books b
 JOIN public.subscription s ON s." book_id" = b.book_code
-WHERE s.issue_date + (s.term_days ' days')::interval BETWEEN CURRENT_DATE
-      AND CURRENT_DATE + interval '1 month';
+WHERE s.issue_date + (s.term_days || ' days')::interval < CURRENT_DATE;
 
 -- 4. Добавить в созданную таблицу книги, у которых до конца срока возврата остался ещё
 месяц.
