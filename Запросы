@@ -1,96 +1,59 @@
--- ============================================================
--- 1. Выбрать все книги, у которых прошёл срок возврата
--- Соединяет books с subscription, оставляет выдачи,
--- где due_date уже прошла И книга ещё не возвращена.
--- ============================================================
-SELECT DISTINCT books.*
-FROM books
-JOIN subscription ON books.book_id = subscription.book_id
-WHERE subscription.due_date < CURRENT_DATE
-  AND subscription.return_mark = FALSE;
+-- 1. Книги, у которых прошёл срок возврата 
+SELECT b.book_code, b.title, s.issue_date, s.term_days,
+       s.issue_date + (s.term_days  ' days')::interval AS return_deadline
+FROM public.books b
+JOIN public.subscription s ON s." book_id" = b.book_code
+WHERE s.issue_date + (s.term_days ' days')::interval < CURRENT_DATE;
 
+-- 2. Книги издательств со словом «Москва» в названии
+-- SELECT b.book_code, b.title, b.pub_year
+-- FROM public.books b
+-- WHERE b.publisher_id IN (
+--     SELECT p.publisher_id
+--     FROM public.publishers p
+--     WHERE p.name ILIKE '%Москва%'
+-- );
 
--- ============================================================
--- 2. Выбрать все книги издательств, в названии которых «Москва»
--- Фильтрует books по publisher без учёта регистра.
--- ============================================================
-SELECT books.*
-FROM books
-WHERE publisher ILIKE '%Москва%';
+-- Пункт 3: Insert Select
+INSERT INTO public.overdue_books (
+    book_code, title, pub_house, year_edition,
+    issue_date, term_days, return_deadline
+)
+SELECT 
+    b.book_code, b.title, b.pub_house, b.pub_year,
+    s.issue_date, s.term_days,
+    s.issue_date + (s.term_days ' days')::interval AS return_deadline
+FROM public.books b
+JOIN public.subscription s ON s." book_id" = b.book_code
+WHERE s.issue_date + (s.term_days ' days')::interval BETWEEN CURRENT_DATE
+      AND CURRENT_DATE + interval '1 month';
 
+-- 4. Добавить книги, у которых до конца срока остался ещё месяц
+INSERT INTO public.overdue_books (book_code, title, pub_house, year_edition, issue_date, term_days, return_deadline)
+SELECT b.book_code, b.title, b.pub_house, b.pub_year, s.issue_date, s.term_days,
+       s.issue_date + (s.term_days ' days')::interval
+FROM public.books b
+JOIN public.subscription s ON s." book_id" = b.book_code
+WHERE s.issue_date + (s.term_days ' days')::interval BETWEEN CURRENT_DATE
+      AND CURRENT_DATE + interval '1 month';
 
--- ============================================================
--- 3. Создать таблицу overdue_books (все поля books + даты выдачи)
--- и сразу заполнить её «просроченными» выдачами из запроса №1.
--- Типы заданы явно — иначе CREATE TABLE AS превращает их в text
--- и ломает сравнение publish_year < 1990 в запросе №5.
--- ============================================================
-CREATE TABLE overdue_books (
-    book_id       integer,
-    author_id     integer,
-    title         text,
-    publish_year  smallint,
-    pages         integer,
-    publisher     text,
-    due_date      date,
-    issue_date    date
-);
+-- 5. Продлить срок возврата на 2 года для книг, выпущенных до 1990 года
+UPDATE public.overdue_books
+SET return_deadline = return_deadline + interval '2 years'
+WHERE year_edition < 1990;
 
-INSERT INTO overdue_books (book_id, author_id, title, publish_year, pages, publisher, due_date, issue_date)
-SELECT b.book_id, b.author_id, b.title, b.publish_year, b.pages, b.publisher,
-       s.due_date, s.issue_date
-FROM books b
-JOIN subscription s ON b.book_id = s.book_id
-WHERE s.due_date < CURRENT_DATE
-  AND s.return_mark = FALSE;
+-- 6. Удалить записи, где название начинается и заканчивается на одну букву
+DELETE FROM public.overdue_books
+WHERE left(title, 1) = right(title, 1);
+-- Если учитывать регистр букв: 
+-- WHERE lower(left(title, 1)) = lower(right(title, 1));
 
-
--- ============================================================
--- 4. Добавить книги, у которых до конца срока возврата остался месяц
--- INSERT … SELECT — досыпает в overdue_books выдачи с due_date
--- ============================================================
-INSERT INTO overdue_books (book_id, author_id, title, publish_year, pages, publisher, due_date, issue_date)
-SELECT b.book_id, b.author_id, b.title, b.publish_year, b.pages, b.publisher, s.due_date, s.issue_date
-FROM books b
-JOIN subscription s ON b.book_id = s.book_id
-WHERE s.due_date > CURRENT_DATE
-  AND s.due_date <= CURRENT_DATE + INTERVAL '1 month'
-  AND s.return_mark = FALSE
-  AND NOT EXISTS (
-      SELECT 1 FROM overdue_books o
-      WHERE o.book_id = b.book_id
-        AND o.issue_date = s.issue_date
-  );
-
-
--- ============================================================
--- 5. Для книг, выпущенных до 1990 года, продлить срок на 2 года
--- UPDATE — сдвигает due_date на 2 года вперёд только у строк
--- с publish_year < 1990. Тип smallint из п. 3 — сравнение числовое.
--- ============================================================
-UPDATE overdue_books
-SET due_date = due_date + INTERVAL '2 years'
-WHERE publish_year < 1990;
-
-
--- ============================================================
--- 6. Удалить записи, где название начинается и заканчивается
--- на одну букву (регистр не важен).
--- ============================================================
-DELETE FROM overdue_books
-WHERE LOWER(SUBSTRING(title FROM 1 FOR 1)) = LOWER(SUBSTRING(title FROM LENGTH(title) FOR 1));
-
-
--- ============================================================
--- 7. Посчитать, сколько раз была выдана каждая книга
--- GROUP BY по книге + COUNT(*) — одна строка subscription = одна выдача.
--- ============================================================
-SELECT b.book_id, b.title, COUNT(*) AS issue_count
-FROM books b
-JOIN subscription s ON b.book_id = s.book_id
-GROUP BY b.book_id, b.title
-ORDER BY b.book_id;
-
+-- 7. Посчитать, сколько раз была выдана каждая книга библиотеки
+SELECT b.book_code, b.title, count(*) AS times_issued
+FROM public.books b
+LEFT JOIN public.subscription s ON s." book_id" = b.book_code
+GROUP BY b.book_code, b.title
+ORDER BY times_issued DESC;
 
 
 
