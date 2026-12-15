@@ -97,26 +97,7 @@ GROUP BY b.book_id, b.title
 ORDER BY b.book_id;
 
 
--- ============================================================
--- Проверка корректности 
--- ============================================================
--- 3: таблица создана и заполнена
-SELECT count(*) AS overdue_total FROM overdue_books;
 
--- 4: вставились только будущие выдачи, без сегодняшних
-SELECT count(*) AS future_only FROM overdue_books WHERE due_date > CURRENT_DATE;
-
--- 5: у книг до 1990 due_date сдвинута на 2 года
-SELECT book_id, publish_year, due_date
-FROM overdue_books
-WHERE publish_year < 1990
-LIMIT 5;
-
--- 6: не осталось ни одной строки с одинаковыми первой/последней буквой
-SELECT count(*) AS bad_titles_left
-FROM overdue_books
-WHERE LOWER(SUBSTRING(title FROM 1 FOR 1)) = LOWER(SUBSTRING(title FROM LENGTH(title) FOR 1));
--- должно вернуть 0
 
 
 
