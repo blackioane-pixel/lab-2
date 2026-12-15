@@ -1,25 +1,29 @@
 1. Выбрать все книги, у которых прошел срок возврата.
-SELECT b.BookID, b.Title, l.LoanDate, l.DueDate
-FROM Books b
-JOIN Loans l ON b.Book.ID = l.BookID
-WHERE l.ReturnDate IS NULL
-  AND l.DueDate < CURRENT_DATE;
+SELECT DISTINCT books.*
+FROM books
+JOIN subscription ON books.book_id = subscription.book_id
+WHERE subscription.due_date < CURRENT_DATE
+  AND subscription.return_mark = FALSE;
 
 -- 2. Выбрать все книги, выпущенные издательствами, в название которых входит слово
-SELECT BookID, Title, Publisher, PublishYear
-FROM Books
-WHERE Publisher LIKE '%Москва%';
+Москва
+SELECT book_id, title, publish_year, publisher
+FROM books
+WHERE publisher ILIKE '%Москва%';
 
 -- Пункт 3: Создать таблицу, содержащую данные 1 запроса с указанием года издания.
-CREATE TABLE IF NOT EXISTS public.overdue_books AS
-SELECT 
-    b.book_code,
-    b.title,
-    b.pub_house,
-    b.pub_year AS year_edition  
-FROM public.books b
-JOIN public.subscription s ON s." book_id" = b.book_code
-WHERE s.issue_date + (s.term_days || ' days')::interval < CURRENT_DATE;
+CREATE TABLE task_result (
+    book_id      INT PRIMARY KEY,
+    title        VARCHAR(200),
+    publish_year INT,
+    publisher    VARCHAR(150)
+);
+INSERT INTO task_result (book_id, title, publish_year, publisher)
+SELECT DISTINCT b.book_id, b.title, b.publish_year, b.publisher
+FROM books b
+JOIN subscription s ON b.book_id = s.book_id
+WHERE s.due_date < CURRENT_DATE
+  AND s.return_mark = FALSE;
 
 -- 4. Добавить в созданную таблицу книги, у которых до конца срока возврата остался ещё
 месяц.
@@ -30,6 +34,7 @@ FROM public.books b
 JOIN public.subscription s ON s." book_id" = b.book_code
 WHERE s.issue_date + (s.term_days || ' days')::interval BETWEEN CURRENT_DATE
       AND CURRENT_DATE + interval '1 month';
+
 -- 5. В созданной таблице для всех книг, выпущенных до 1990 года, продлить срок возврата
 UPDATE public.overdue_books
 SET return_deadline = return_deadline + interval '2 years'
